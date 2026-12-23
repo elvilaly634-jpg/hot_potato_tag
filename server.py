@@ -9,9 +9,16 @@ server=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
 server.bind((IP,PORT))
 session_code_length=5
 BUFFER=""
+
 ALPHABET="ABCDEFJHIGKLMNOPKRSTUVWXYZ1234567890"
 sessions={} 
-
+class Requests(Enum):
+    Request_user_name="/run"
+class Info(Enum):
+    Sending_new_users_list="/SNUL"
+    Sending_user_name="/SUN"
+    Succes="/Success"
+    Fail="/Fail"
 class User_types(Enum):
     host="Host"
     client="Client"
@@ -23,7 +30,8 @@ class Commands(Enum):
     leave_session="/Leave_session"
     get_sessions="/Get_sessions"
     get_members="/Get_members"
-
+    quit_session="/Quit"
+    disconnect="/Disconnect"
 
 class Status(Enum):
     lobby=1
@@ -34,21 +42,11 @@ class Player_type(Enum):
     chasser=1
     runner=2
 
-class Session:
-    code=None
-    host_addr=None
-    host_conn=None
-    members=[]
-    def __init__(self,code,host_addr,host_conn):
-        self.code=code
-        self.host_addr=host_addr
-        self.host_conn=host_conn
-        self.members=[]
-
 class User:
     x_axis=0
     y_axis=0
     conn=None
+    user_name=None
     addr=None
     session_code=None
     state=Status.lobby
@@ -58,6 +56,18 @@ class User:
     def __init__(self,conn,addr):
         self.conn=conn
         self.addr=addr
+
+class Session:
+    code=None
+    Host=None
+    members_conns=[]
+    members_usernames=[]
+    def __init__(self,code,Host:User):
+        self.code=code
+        self.Host=Host
+        
+
+
         
 
 
@@ -71,7 +81,7 @@ def Generate_code():
 
 def Create_new_session(host:User):
     code=Generate_code()
-    session=Session(code,host.addr,host.conn)
+    session=Session(code,host)
     
     sessions[code]=session
     
@@ -80,9 +90,15 @@ def Create_new_session(host:User):
 def Join_session(session_code,user:User,user_type:User_types):
     user.session_code=session_code
     user.user_type=user_type
-    sessions[session_code].members.append(user)
+    sessions[session_code].members_usernames.append(user.user_name)
+    sessions[session_code].members_conns.append(user.conn)
 
-
+def Leave_session(session_code,user:User,host:User):
+    sessions[session_code].members_usernames.remove(user.user_name)
+    sessions[session_code].members_conns.remove(user.conn)
+    user.session_code=None
+    user.user_type=User_types.unasigned
+    Send_message(f"{user.user_name} just left your session",host.conn)
 def Start():
     server.listen()
     while True:
@@ -117,33 +133,49 @@ def Receive_message(conn):
     except:
         return message
 def Handle(conn,addr):
+    
+    got_user=False
     user=User(conn,addr)
     print(f"new connection from [{addr}]")
+    
     while True:
-        
-        msg=Receive_message(conn)
-        print(msg)
-        if msg==Commands.create_session.value:
-            Create_new_session(user)
-            session_code=user.session_code
-            
-            Send_message(f"your sessions code is:{session_code}",conn)
+        if got_user:
+            msg=Receive_message(conn)
+            print(msg)
+            if msg==Commands.create_session.value:
+                Create_new_session(user)
+                session_code=user.session_code
                 
-        elif msg==Commands.join_session.value:
-            session_code=Receive_message(conn)
-            Join_session(session_code,user,User_types.client)
-            Send_message(f"[{user.addr}] just joined your session",sessions[session_code].host_conn)
-        elif msg==Commands.get_sessions.value:
-            keys=list(sessions.keys())
-            Send(keys,conn)
-        elif msg==Commands.get_members.value:
-            if user.user_type==User_types.host:
-                # Send(sessions[user.session_code].members,user.conn)
-                print(f"host session_code= {user.session_code}")
-                print(sessions[user.session_code].members)
+                Send_message(f"your sessions code is:{session_code}",conn)
+            
+                
+            elif msg==Commands.join_session.value:
+                session_code=Receive_message(conn)
+                Join_session(session_code,user,User_types.client)
+                Send_message(f"[{user.addr}] just joined your session",sessions[session_code].Host.conn)
+            elif msg==Commands.get_sessions.value:
+                keys=list(sessions.keys())
+                Send(keys,conn)
+            elif msg==Commands.get_members.value:
+                if user.user_type==User_types.host:
+                    Send(sessions[user.session_code].members_usernames,user.conn)
+            elif msg==Commands.leave_session.value:
+                Leave_session(user.session_code,user,sessions[user.session_code].Host)
 
+                
+
+            else:
+                if user.user_type!=User_types.unasigned:
+                    for u in sessions[session_code].members_conns:
+                        if u!=user.conn:
+                            Send_message(msg,u)
         else:
-            for u in sessions[session_code].members:
-                Send_message(msg,conn)
+            Send_message(Requests.Request_user_name.value,conn)
+            user_name=Receive_message(conn)
+            if len(user_name)>0 and not "/" in user_name:
+                got_user=True
+                Send_message(Info.Succes.value,conn)
+                user.user_name=user_name
+            
                 
 Start()

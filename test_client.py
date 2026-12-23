@@ -7,25 +7,25 @@ buffer=1024
 client=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
 client.connect((IP,PORT))
 BUFFER=""
+
+class Requests(Enum):
+    Request_user_name="/run"
+class Info(Enum):
+    Sending_new_users_list="/SNUL"
+    Sending_user_name="/SUN"
+    Succes="/Success"
 class Commands(Enum):
     create_session="/Create_session"
     join_session="/Join_session"
     leave_session="/Leave_session"
     get_sessions="/Get_sessions"
 
-def send(message:dict):
-    new_dict=(json.dumps(message)+"\n").encode(encryption)
-    message_length=len(new_dict)
-    client.send(str(message_length).encode(encryption))
-    client.sendall(new_dict)
+
 
 def start():
     threading.Thread(target=handle).start()
     threading.Thread(target=enter_message).start()
-def receive():
-    message_length=client.recv(buffer).decode(encryption)
-    message=json.loads(client.recv(int(message_length)).decode(encryption))
-    return message
+
 
 def Send_message(message):
     message=(message+"\n").encode(encryption)
@@ -37,7 +37,7 @@ def Receive_message():
     global BUFFER
     chunk=client.recv(buffer).decode(encryption)
     BUFFER+=chunk
-    print(BUFFER)
+    
     
     message,BUFFER=BUFFER.split("\n",1)
     try:
@@ -49,7 +49,11 @@ def handle():
     
     while True:
         msg=Receive_message()
-        print(msg)
+        if msg==Requests.Request_user_name.value:
+            print("Enter your user name: ")
+        elif msg==Info.Succes.value:print("Connected")
+        else:print(msg)
+        
 
 def enter_message():
     while True:
